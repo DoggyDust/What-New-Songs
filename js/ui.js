@@ -1,4 +1,11 @@
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
+    if (typeof restoreDatabaseFromIdbIfEmpty === 'function') {
+        const restored = await restoreDatabaseFromIdbIfEmpty();
+        if (restored) {
+            window.location.reload();
+            return;
+        }
+    }
     if (typeof initSessionTimestamps === 'function') {
         initSessionTimestamps();
     }
@@ -245,7 +252,7 @@ async function handleGlobalSync() {
             return;
         }
 
-        const releases = await fetchAllFollowedReleases(db.artists);
+        const releases = await fetchAllFollowedReleases(db.artists, { mode: 'quick', force: true });
 
         if (!releases || releases.length === 0) {
             showToast('New releases search failed', 'error');
@@ -253,17 +260,9 @@ async function handleGlobalSync() {
             return;
         }
 
-        let existing = [];
-        try {
-            const stored = localStorage.getItem('cachedReleases');
-            if (stored) existing = JSON.parse(stored);
-        } catch (_) {}
-
-        const merged = (typeof mergeReleases === 'function')
-            ? mergeReleases(existing, releases)
+        const merged = (typeof saveReleasesToCache === 'function')
+            ? saveReleasesToCache(releases)
             : releases;
-
-        localStorage.setItem('cachedReleases', JSON.stringify(merged));
 
         if (typeof renderAllReleasesFromCache === 'function') {
             renderAllReleasesFromCache(merged);
@@ -303,27 +302,23 @@ async function openArtistDiscographyModal(artistId, artistName) {
     const modalTitle = document.getElementById('modalArtistName');
     const modalList = document.getElementById('modalReleasesList');
 
-    if (modalTitle) modalTitle.textContent = `${artistName} — Recent Releases`;
+    if (modalTitle) modalTitle.textContent = `${artistName} — Last 20 Releases`;
     if (modalList) modalList.innerHTML = '<div class="spinner"></div>';
 
     modal.classList.add('active');
 
-    try {
-        const items = await fetchArtistReleases(artistId, 20, artistName);
+    const db = getDatabase();
+    const preferredPlatform = db.settings ? db.settings.platform : 'spotify';
+    const fallbackImg = window.location.pathname.includes('/html/') ? '../icon.png' : 'icon.png';
 
-        if (!items || items.length === 0) {
-            modalList.innerHTML = '<p class="empty-state">No releases found for this artist.</p>';
-            return;
-        }
-
-        const sorted = items.sort((a, b) => new Date(b.release_date) - new Date(a.release_date)).slice(0, 10);
+    function renderModalItems(releasesList) {
+        const sorted = [...releasesList]
+            .sort((a, b) => new Date(b.release_date || 0) - new Date(a.release_date || 0))
+            .slice(0, 20);
 
         modalList.innerHTML = '';
-        const db = getDatabase();
-        const preferredPlatform = db.settings ? db.settings.platform : 'spotify';
-
         sorted.forEach(rel => {
-            const cover = (rel.images && rel.images.length > 0) ? rel.images[0].url : 'icon.png';
+            const cover = (rel.images && rel.images.length > 0) ? rel.images[0].url : fallbackImg;
             const row = document.createElement('div');
             row.className = 'release-card';
             row.style.marginBottom = '10px';
@@ -347,8 +342,40 @@ async function openArtistDiscographyModal(artistId, artistName) {
 
             modalList.appendChild(row);
         });
+    }
+
+    const cachedForArtist = typeof getCachedReleasesForArtist === 'function'
+        ? getCachedReleasesForArtist(artistId, artistName)
+        : [];
+
+    if (cachedForArtist.length > 0) {
+        renderModalItems(cachedForArtist);
+    }
+
+    try {
+        const items = await fetchArtistReleases(artistId, 20, artistName);
+
+        if (items && items.length > 0) {
+            if (typeof saveReleasesToCache === 'function') {
+                saveReleasesToCache(items);
+            }
+            if (typeof markArtistsChecked === 'function') {
+                markArtistsChecked([artistId], Date.now());
+            }
+            const updatedForArtist = typeof getCachedReleasesForArtist === 'function'
+                ? getCachedReleasesForArtist(artistId, artistName)
+                : items;
+            renderModalItems(updatedForArtist.length > 0 ? updatedForArtist : items);
+            return;
+        }
+
+        if (cachedForArtist.length === 0) {
+            modalList.innerHTML = '<p class="empty-state">No releases found for this artist.</p>';
+        }
     } catch (e) {
-        modalList.innerHTML = '<p class="empty-state">Error loading artist releases.</p>';
+        if (cachedForArtist.length === 0) {
+            modalList.innerHTML = '<p class="empty-state">Error loading artist releases.</p>';
+        }
     }
 }
 

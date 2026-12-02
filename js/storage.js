@@ -1,4 +1,5 @@
 const STORAGE_KEY = 'spotifyTrackerDb';
+const BACKUP_STORAGE_KEY = 'spotifyTrackerDb_backup';
 
 const DEFAULT_DATABASE = {
     artists: [],
@@ -19,16 +20,27 @@ const DEFAULT_DATABASE = {
     lastOpenedTimestamp: Date.now(),
     previousSessionOpenedTimestamp: 0,
     seenReleaseIds: [],
+    artistLastChecked: {},
     credentials: {
         clientId: '',
         clientSecret: ''
     }
 };
 
+function cloneDefaultDatabase() {
+    return JSON.parse(JSON.stringify(DEFAULT_DATABASE));
+}
+
 function getDatabase() {
     try {
-        const stored = localStorage.getItem(STORAGE_KEY);
-        if (!stored) return { ...DEFAULT_DATABASE };
+        let stored = localStorage.getItem(STORAGE_KEY);
+        if (!stored) {
+            stored = localStorage.getItem(BACKUP_STORAGE_KEY);
+            if (stored) {
+                localStorage.setItem(STORAGE_KEY, stored);
+            }
+        }
+        if (!stored) return cloneDefaultDatabase();
 
         const parsed = JSON.parse(stored);
 
@@ -39,7 +51,23 @@ function getDatabase() {
         if (!Array.isArray(parsed.accentColorHistory)) parsed.accentColorHistory = [];
         if (!Array.isArray(parsed.bgColorHistory)) parsed.bgColorHistory = [];
         if (!Array.isArray(parsed.seenReleaseIds)) parsed.seenReleaseIds = [];
+        if (!parsed.artistLastChecked || typeof parsed.artistLastChecked !== 'object') parsed.artistLastChecked = {};
         if (!parsed.settings) parsed.settings = { ...DEFAULT_DATABASE.settings };
+
+        if (parsed.artists.length === 0) {
+            const backupStr = localStorage.getItem(BACKUP_STORAGE_KEY);
+            if (backupStr) {
+                try {
+                    const backup = JSON.parse(backupStr);
+                    if (backup && Array.isArray(backup.artists) && backup.artists.length > 0 && !parsed._explicitlyClearedArtists) {
+                        parsed.artists = backup.artists;
+                        if (Array.isArray(backup.favoriteArtists)) parsed.favoriteArtists = backup.favoriteArtists;
+                        if (Array.isArray(backup.favorites)) parsed.favorites = backup.favorites;
+                        if (Array.isArray(backup.seenReleaseIds)) parsed.seenReleaseIds = backup.seenReleaseIds;
+                    }
+                } catch (_) { }
+            }
+        }
 
         if (!parsed.settings.color ||
             parsed.settings.color.toLowerCase() === '#1db954' ||
@@ -56,13 +84,84 @@ function getDatabase() {
 
         return parsed;
     } catch (error) {
-        return { ...DEFAULT_DATABASE };
+        return cloneDefaultDatabase();
     }
+}
+
+function saveDatabaseToIdb(db) {
+    if (typeof indexedDB === 'undefined') return;
+    try {
+        const req = indexedDB.open('WhatNewSongsPersistence', 1);
+        req.onupgradeneeded = (e) => {
+            const idb = e.target.result;
+            if (!idb.objectStoreNames.contains('state')) {
+                idb.createObjectStore('state');
+            }
+        };
+        req.onsuccess = (e) => {
+            try {
+                const idb = e.target.result;
+                const tx = idb.transaction('state', 'readwrite');
+                tx.objectStore('state').put(db, STORAGE_KEY);
+            } catch (_) { }
+        };
+    } catch (_) { }
+}
+
+function restoreDatabaseFromIdbIfEmpty() {
+    if (typeof indexedDB === 'undefined') return Promise.resolve(false);
+    return new Promise((resolve) => {
+        try {
+            const current = getDatabase();
+            if (current.artists && current.artists.length > 0) {
+                resolve(false);
+                return;
+            }
+            const req = indexedDB.open('WhatNewSongsPersistence', 1);
+            req.onupgradeneeded = (e) => {
+                const idb = e.target.result;
+                if (!idb.objectStoreNames.contains('state')) {
+                    idb.createObjectStore('state');
+                }
+            };
+            req.onsuccess = (e) => {
+                try {
+                    const idb = e.target.result;
+                    const tx = idb.transaction('state', 'readonly');
+                    const getReq = tx.objectStore('state').get(STORAGE_KEY);
+                    getReq.onsuccess = () => {
+                        const saved = getReq.result;
+                        if (saved && Array.isArray(saved.artists) && saved.artists.length > 0 && !current._explicitlyClearedArtists) {
+                            const merged = { ...current, ...saved };
+                            const str = JSON.stringify(merged);
+                            localStorage.setItem(STORAGE_KEY, str);
+                            localStorage.setItem(BACKUP_STORAGE_KEY, str);
+                            resolve(true);
+                        } else {
+                            resolve(false);
+                        }
+                    };
+                    getReq.onerror = () => resolve(false);
+                } catch (_) {
+                    resolve(false);
+                }
+            };
+            req.onerror = () => resolve(false);
+        } catch (_) {
+            resolve(false);
+        }
+    });
 }
 
 function saveDatabase(db) {
     try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+        if (db && Array.isArray(db.artists)) {
+            db._explicitlyClearedArtists = db.artists.length === 0;
+        }
+        const serialized = JSON.stringify(db);
+        localStorage.setItem(STORAGE_KEY, serialized);
+        localStorage.setItem(BACKUP_STORAGE_KEY, serialized);
+        saveDatabaseToIdb(db);
     } catch (error) { }
 }
 
@@ -587,17 +686,81 @@ function validateAndImportDatabase(rawContent) {
 
 function mergeReleases(existingReleases, newReleases) {
     const map = new Map();
+    const getKey = (r) => {
+        if (!r) return '';
+        const artist = (r.artists && r.artists[0] && r.artists[0].name) ? r.artists[0].name.toLowerCase().trim() : '';
+        const name = (r.name || '').toLowerCase().replace(/\s*[\(\[\-].*?[\)\]]/g, '').trim();
+        if (artist && name) return `${artist}:::${name}`;
+        return r.id || '';
+    };
+
     if (Array.isArray(existingReleases)) {
         existingReleases.forEach(r => {
-            if (r && r.id) map.set(r.id, r);
+            if (r && r.id) map.set(getKey(r) || r.id, r);
         });
     }
     if (Array.isArray(newReleases)) {
         newReleases.forEach(r => {
-            if (r && r.id) map.set(r.id, r);
+            if (r && r.id) {
+                const k = getKey(r) || r.id;
+                const existing = map.get(k);
+                if (existing && !r.id.startsWith('itunes_') && existing.id.startsWith('itunes_')) {
+                    map.set(k, r);
+                } else if (!existing) {
+                    map.set(k, r);
+                }
+            }
         });
     }
     const combined = Array.from(map.values());
     combined.sort((a, b) => new Date(b.release_date || 0) - new Date(a.release_date || 0));
     return combined;
+}
+
+function getArtistLastChecked(artistId) {
+    const db = getDatabase();
+    if (!db.artistLastChecked || typeof db.artistLastChecked !== 'object') return 0;
+    return db.artistLastChecked[artistId] || 0;
+}
+
+function markArtistsChecked(artistIds, timestamp = Date.now()) {
+    if (!Array.isArray(artistIds) || artistIds.length === 0) return;
+    const db = getDatabase();
+    if (!db.artistLastChecked || typeof db.artistLastChecked !== 'object') {
+        db.artistLastChecked = {};
+    }
+    artistIds.forEach(id => {
+        if (id) db.artistLastChecked[id] = timestamp;
+    });
+    saveDatabase(db);
+}
+
+function saveReleasesToCache(newReleases) {
+    let existing = [];
+    try {
+        const str = localStorage.getItem('cachedReleases');
+        if (str) existing = JSON.parse(str);
+    } catch (_) { }
+    const merged = mergeReleases(existing, newReleases);
+    try {
+        localStorage.setItem('cachedReleases', JSON.stringify(merged));
+    } catch (_) { }
+    return merged;
+}
+
+function getCachedReleasesForArtist(artistId, artistName) {
+    let cached = [];
+    try {
+        const str = localStorage.getItem('cachedReleases');
+        if (str) cached = JSON.parse(str);
+    } catch (_) { }
+    if (!Array.isArray(cached)) return [];
+    const targetName = (artistName || '').toLowerCase().trim();
+    return cached.filter(rel => {
+        if (!rel || !Array.isArray(rel.artists)) return false;
+        return rel.artists.some(a =>
+            (artistId && a.id === artistId) ||
+            (targetName && a.name && a.name.toLowerCase().trim() === targetName)
+        );
+    }).sort((a, b) => new Date(b.release_date || 0) - new Date(a.release_date || 0));
 }

@@ -286,6 +286,16 @@ function bindSettingsEvents() {
         testConnBtn.addEventListener('click', testSpotifyConnection);
     }
 
+    const testInternetBtn = document.getElementById('testInternetBtn');
+    if (testInternetBtn) {
+        testInternetBtn.addEventListener('click', testInternetConnection);
+    }
+
+    const fetchFullHistoryBtn = document.getElementById('fetchFullHistoryBtn');
+    if (fetchFullHistoryBtn) {
+        fetchFullHistoryBtn.addEventListener('click', runFetchFullHistory);
+    }
+
     const exportBtn = document.getElementById('exportDataBtn');
     const importBtn = document.getElementById('importDataBtn');
     const importFileInput = document.getElementById('importFileInput');
@@ -418,6 +428,132 @@ async function testSpotifyConnection() {
         showToast('Spotify connection failed.', 'error');
     } finally {
         if (testBtn) testBtn.disabled = false;
+    }
+}
+
+async function testInternetConnection() {
+    const statusEl = document.getElementById('internetStatusText');
+    const testBtn = document.getElementById('testInternetBtn');
+
+    if (testBtn) testBtn.disabled = true;
+    if (statusEl) {
+        statusEl.textContent = 'Testing internet connectivity...';
+        statusEl.style.color = 'var(--text-secondary)';
+    }
+
+    try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 6000);
+
+        const response = await fetch(`https://dns.google/resolve?name=spotify.com&_t=${Date.now()}`, {
+            method: 'GET',
+            mode: 'cors',
+            signal: controller.signal
+        });
+        clearTimeout(timeoutId);
+
+        if (response.ok) {
+            if (statusEl) {
+                statusEl.textContent = '🟢 Internet connection active!';
+                statusEl.style.color = 'var(--primary-color)';
+            }
+            showToast('Internet connection verified!', 'success');
+        } else {
+            throw new Error(`HTTP ${response.status}`);
+        }
+    } catch (error) {
+        try {
+            const controller2 = new AbortController();
+            const timeoutId2 = setTimeout(() => controller2.abort(), 6000);
+            const fallbackRes = await fetch(`https://itunes.apple.com/search?term=music&limit=1&_t=${Date.now()}`, {
+                method: 'GET',
+                signal: controller2.signal
+            });
+            clearTimeout(timeoutId2);
+
+            if (fallbackRes.ok) {
+                if (statusEl) {
+                    statusEl.textContent = '🟢 Internet connection active!';
+                    statusEl.style.color = 'var(--primary-color)';
+                }
+                showToast('Internet connection verified!', 'success');
+                return;
+            }
+        } catch (_) {}
+
+        if (statusEl) {
+            statusEl.textContent = '🔴 No internet connection.';
+            statusEl.style.color = '#E22134';
+        }
+        showToast('Internet connection check failed.', 'error');
+    } finally {
+        if (testBtn) testBtn.disabled = false;
+    }
+}
+
+async function runFetchFullHistory() {
+    const statusEl = document.getElementById('fullHistoryStatusText');
+    const btn = document.getElementById('fetchFullHistoryBtn');
+    const db = getDatabase();
+
+    if (!db.artists || db.artists.length === 0) {
+        showToast('No artists followed yet. Follow artists first!', 'error');
+        if (statusEl) {
+            statusEl.textContent = '⚠️ No followed artists to fetch.';
+            statusEl.style.color = '#f59e0b';
+        }
+        return;
+    }
+
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Fetching...';
+    }
+    if (statusEl) {
+        statusEl.textContent = `Fetching full history for ${db.artists.length} artist${db.artists.length === 1 ? '' : 's'}...`;
+        statusEl.style.color = 'var(--text-secondary)';
+    }
+
+    try {
+        const fetched = await fetchAllFollowedReleases(db.artists, {
+            mode: 'full',
+            force: true,
+            onProgress: (current, total, artist) => {
+                if (statusEl && artist) {
+                    statusEl.textContent = `Fetching ${current} of ${total}: ${artist.name}...`;
+                }
+            }
+        });
+
+        if (!fetched || fetched.length === 0) {
+            if (statusEl) {
+                statusEl.textContent = '🔴 Fetch failed or no releases returned.';
+                statusEl.style.color = '#E22134';
+            }
+            showToast('New releases search failed', 'error');
+            return;
+        }
+
+        const merged = (typeof saveReleasesToCache === 'function')
+            ? saveReleasesToCache(fetched)
+            : fetched;
+
+        if (statusEl) {
+            statusEl.textContent = `🟢 Stored ${merged.length} total releases across ${db.artists.length} artist${db.artists.length === 1 ? '' : 's'}.`;
+            statusEl.style.color = 'var(--primary-color)';
+        }
+        showToast(`Full history updated! Stored ${merged.length} releases.`, 'success');
+    } catch (error) {
+        if (statusEl) {
+            statusEl.textContent = '🔴 Error fetching full history.';
+            statusEl.style.color = '#E22134';
+        }
+        showToast('New releases search failed', 'error');
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = 'Fetch Full History';
+        }
     }
 }
 

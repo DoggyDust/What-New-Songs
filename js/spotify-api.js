@@ -231,25 +231,45 @@ async function getSpotifyToken() {
 async function searchSpotifyArtists(query) {
     if (!query || !query.trim()) return [];
 
-    const token = await getSpotifyToken();
-    if (!token) throw new Error('Could not connect to Spotify service.');
+    try {
+        const token = await getSpotifyToken();
+        if (token) {
+            const url = `${SPOTIFY_API_BASE}/search?q=${encodeURIComponent(query)}&type=artist&limit=10`;
+            const response = await fetch(url, {
+                headers: { 'Authorization': `Bearer ${token}` }
+            });
+
+            if (response.ok) {
+                const data = await response.json();
+                if (data.artists && data.artists.items && data.artists.items.length > 0) {
+                    return data.artists.items;
+                }
+            }
+        }
+    } catch (_) {}
 
     try {
-        const url = `${SPOTIFY_API_BASE}/search?q=${encodeURIComponent(query)}&type=artist&limit=10`;
-        const response = await fetch(url, {
-            headers: { 'Authorization': `Bearer ${token}` }
-        });
-
-        if (!response.ok) {
-            throw new Error(`Search failed with status: ${response.status}`);
+        const clean = query.replace(/["\\]/g, '').trim();
+        const itunesUrl = `https://itunes.apple.com/search?term=${encodeURIComponent(clean)}&entity=musicArtist&limit=10`;
+        const res = await fetch(itunesUrl);
+        if (res.ok) {
+            const data = await res.json();
+            if (data.results && data.results.length > 0) {
+                return data.results.map(a => ({
+                    id: 'itunes_art_' + a.artistId,
+                    name: a.artistName,
+                    genres: a.primaryGenreName ? [a.primaryGenreName] : [],
+                    images: [],
+                    external_urls: {
+                        spotify: `https://open.spotify.com/search/${encodeURIComponent(a.artistName)}`,
+                        apple: a.artistLinkUrl
+                    }
+                }));
+            }
         }
+    } catch (_) {}
 
-        const data = await response.json();
-        return (data.artists && data.artists.items) ? data.artists.items : [];
-    } catch (error) {
-        console.error('// Spotify API Error: Artist search failed:', error);
-        throw error;
-    }
+    return [];
 }
 
 function extractArtistId(text) {
@@ -286,16 +306,18 @@ async function getArtistById(artistId) {
 }
 
 async function fetchArtistReleases(artistId, limit = 50, artistName = '') {
-    let token = await getSpotifyToken();
-    if (!token) return [];
-
     if (!artistName && typeof getDatabase === 'function') {
         const db = getDatabase();
         const found = db.artists && db.artists.find(a => a.id === artistId);
         if (found) artistName = found.name;
     }
 
-    if (artistId) {
+    let token = null;
+    try {
+        token = await getSpotifyToken();
+    } catch (_) {}
+
+    if (token && artistId && !String(artistId).startsWith('itunes_')) {
         try {
             const url = `${SPOTIFY_API_BASE}/artists/${artistId}/albums?include_groups=single,album&limit=${Math.min(limit, 50)}`;
             let response = await fetch(url, {
@@ -318,11 +340,10 @@ async function fetchArtistReleases(artistId, limit = 50, artistName = '') {
                     return data.items;
                 }
             }
-        } catch (error) {
-        }
+        } catch (_) {}
     }
 
-    if (artistName) {
+    if (token && artistName) {
         try {
             const cleanName = artistName.replace(/["\\]/g, '').trim();
             const searchQueries = [
@@ -342,7 +363,7 @@ async function fetchArtistReleases(artistId, limit = 50, artistName = '') {
                     const items = (searchData.albums && searchData.albums.items) ? searchData.albums.items : [];
                     const matching = items.filter(it => it.artists && it.artists.some(a =>
                         (artistId && a.id === artistId) ||
-                        (a.name.toLowerCase() === cleanName.toLowerCase())
+                        (a.name && a.name.toLowerCase() === cleanName.toLowerCase())
                     ));
 
                     if (matching.length > 0) {
@@ -353,36 +374,108 @@ async function fetchArtistReleases(artistId, limit = 50, artistName = '') {
                     break;
                 }
             }
-        } catch (searchErr) {
-        }
+        } catch (_) {}
+    }
+
+    if (artistName) {
+        try {
+            const clean = artistName.replace(/["\\]/g, '').trim();
+            const itunesUrl = `https://itunes.apple.com/search?term=${encodeURIComponent(clean)}&entity=album&attribute=artistTerm&limit=${Math.min(limit, 30)}`;
+            const res = await fetch(itunesUrl);
+            if (res.ok) {
+                const data = await res.json();
+                if (data.results && data.results.length > 0) {
+                    const cleanLower = clean.toLowerCase();
+                    const matching = data.results.filter(it => it.artistName && (
+                        it.artistName.toLowerCase().includes(cleanLower) ||
+                        cleanLower.includes(it.artistName.toLowerCase())
+                    ));
+                    if (matching.length > 0) {
+                        return matching.map(it => ({
+                            id: 'itunes_' + it.collectionId,
+                            name: it.collectionName,
+                            release_date: it.releaseDate ? it.releaseDate.split('T')[0] : '',
+                            release_date_precision: 'day',
+                            images: it.artworkUrl100 ? [{ url: it.artworkUrl100.replace('100x100bb', '600x600bb') }] : [],
+                            artists: [{ id: artistId || '', name: it.artistName }],
+                            external_urls: {
+                                spotify: `https://open.spotify.com/search/${encodeURIComponent(it.artistName + ' ' + it.collectionName)}`,
+                                apple: it.collectionViewUrl
+                            },
+                            album_type: (it.collectionName && it.collectionName.toLowerCase().includes('single')) ? 'single' : 'album'
+                        }));
+                    }
+                }
+            }
+        } catch (_) {}
     }
 
     return [];
 }
 
-async function fetchAllFollowedReleases(followedArtists) {
+async function fetchAllFollowedReleases(followedArtists, options = {}) {
     if (!followedArtists || followedArtists.length === 0) {
-        return [];
+        const empty = [];
+        empty.checkedCount = 0;
+        return empty;
     }
 
-    const token = await getSpotifyToken();
-    if (!token) return [];
+    const mode = options.mode === 'full' ? 'full' : 'quick';
+    const force = Boolean(options.force);
+    const onProgress = typeof options.onProgress === 'function' ? options.onProgress : null;
+    const limitPerArtist = mode === 'full' ? 20 : 3;
+    const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
+    const now = Date.now();
+    const hasCache = Boolean(localStorage.getItem('cachedReleases'));
+
+    const db = typeof getDatabase === 'function' ? getDatabase() : { favoriteArtists: [] };
+    const favIds = new Set(db.favoriteArtists || []);
+
+    const sortedArtists = [...followedArtists].sort((a, b) => {
+        const aFav = favIds.has(a.id) ? 1 : 0;
+        const bFav = favIds.has(b.id) ? 1 : 0;
+        return bFav - aFav;
+    });
+
+    const artistsToCheck = sortedArtists.filter(artist => {
+        if (mode === 'full' || force || !hasCache) return true;
+        const lastChecked = typeof getArtistLastChecked === 'function' ? getArtistLastChecked(artist.id) : 0;
+        return (now - lastChecked) > SIX_HOURS_MS;
+    });
+
+    if (artistsToCheck.length === 0) {
+        const skipped = [];
+        skipped.checkedCount = 0;
+        return skipped;
+    }
 
     let combinedReleases = [];
+    const checkedIds = [];
+    const BATCH_SIZE = mode === 'full' ? 1 : 3;
+    const DELAY_MS = mode === 'full' ? 150 : 60;
 
-    const BATCH_SIZE = 3;
-    for (let i = 0; i < followedArtists.length; i += BATCH_SIZE) {
-        const batch = followedArtists.slice(i, i + BATCH_SIZE);
-        const batchPromises = batch.map(artist => fetchArtistReleases(artist.id, 20, artist.name));
+    for (let i = 0; i < artistsToCheck.length; i += BATCH_SIZE) {
+        const batch = artistsToCheck.slice(i, i + BATCH_SIZE);
+        if (onProgress) {
+            onProgress(i + 1, artistsToCheck.length, batch[0]);
+        }
+        const batchPromises = batch.map(artist => fetchArtistReleases(artist.id, limitPerArtist, artist.name));
         const batchResults = await Promise.all(batchPromises);
 
-        batchResults.forEach(releases => {
-            combinedReleases.push(...releases);
+        batchResults.forEach((releases, idx) => {
+            if (Array.isArray(releases) && releases.length > 0) {
+                combinedReleases.push(...releases);
+                checkedIds.push(batch[idx].id);
+            }
         });
 
-        if (i + BATCH_SIZE < followedArtists.length) {
-            await new Promise(r => setTimeout(r, 60));
+        if (i + BATCH_SIZE < artistsToCheck.length) {
+            await new Promise(r => setTimeout(r, DELAY_MS));
         }
+    }
+
+    if (checkedIds.length > 0 && typeof markArtistsChecked === 'function') {
+        markArtistsChecked(checkedIds, Date.now());
     }
 
     const uniqueMap = new Map();
@@ -393,8 +486,8 @@ async function fetchAllFollowedReleases(followedArtists) {
     });
 
     const uniqueReleases = Array.from(uniqueMap.values());
-
     uniqueReleases.sort((a, b) => new Date(b.release_date) - new Date(a.release_date));
+    uniqueReleases.checkedCount = artistsToCheck.length;
 
     return uniqueReleases;
 }

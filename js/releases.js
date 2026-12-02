@@ -83,7 +83,7 @@ async function checkAndLoadReleases(forceRefresh = false) {
 
     let hasRenderedFromCache = false;
     const cachedStr = localStorage.getItem('cachedReleases');
-    if (cachedStr && !forceRefresh) {
+    if (cachedStr) {
         try {
             const cached = JSON.parse(cachedStr);
             if (Array.isArray(cached) && cached.length > 0) {
@@ -96,20 +96,24 @@ async function checkAndLoadReleases(forceRefresh = false) {
     }
 
     if (!hasRenderedFromCache) {
-        listContainer.innerHTML = '<div class="spinner"></div><p style="text-align:center;color:var(--text-secondary);">Checking Spotify for new drops...</p>';
+        listContainer.innerHTML = '<div class="spinner"></div><p style="text-align:center;color:var(--text-secondary);">Checking for new drops...</p>';
     }
 
     try {
-        const freshReleases = await fetchAllFollowedReleases(db.artists);
+        const freshReleases = await fetchAllFollowedReleases(db.artists, { mode: 'quick', force: forceRefresh });
+
+        if (freshReleases.checkedCount === 0 && hasRenderedFromCache) {
+            return;
+        }
 
         if (!freshReleases || freshReleases.length === 0) {
             showToast('New releases search failed', 'error');
             return;
         }
 
-        allLoadedReleases = (typeof mergeReleases === 'function')
-            ? mergeReleases(allLoadedReleases, freshReleases)
-            : freshReleases;
+        allLoadedReleases = (typeof saveReleasesToCache === 'function')
+            ? saveReleasesToCache(freshReleases)
+            : ((typeof mergeReleases === 'function') ? mergeReleases(allLoadedReleases, freshReleases) : freshReleases);
 
         localStorage.setItem('cachedReleases', JSON.stringify(allLoadedReleases));
 
@@ -243,8 +247,19 @@ function renderReleaseCards(releases, container) {
     const favArtistIds = new Set(db.favoriteArtists || []);
     const preferredPlatform = (db.settings && db.settings.platform) ? db.settings.platform : 'spotify';
 
+    const favArtistNames = new Set(
+        (db.artists || [])
+            .filter(a => favArtistIds.has(a.id))
+            .map(a => (a.name || '').toLowerCase().trim())
+    );
+
     function isFromFavArtist(rel) {
-        return Boolean(rel.artists && rel.artists.some(a => favArtistIds.has(a.id)));
+        if (!rel || !Array.isArray(rel.artists)) return false;
+        return rel.artists.some(a => {
+            if (a.id && favArtistIds.has(a.id)) return true;
+            if (a.name && favArtistNames.has(a.name.toLowerCase().trim())) return true;
+            return false;
+        });
     }
 
     function sortReleasesWithFavArtists(rels) {

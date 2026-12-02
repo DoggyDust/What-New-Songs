@@ -217,6 +217,38 @@
                 </div>
             </div>
 
+            <div class="setting-section" style="align-items: flex-start;">
+                <div class="setting-info">
+                    <h4>Internet Connectivity</h4>
+                    <p>Verify if the app can reach external servers.</p>
+                    <div id="internetStatusText"
+                        style="font-size: 13px; font-weight: 600; margin-top: 8px; color: var(--text-secondary);">
+                        Status: Ready to test
+                    </div>
+                </div>
+                <div class="setting-control">
+                    <button id="testInternetBtn" class="btn btn-secondary btn-sm">
+                        Test Internet
+                    </button>
+                </div>
+            </div>
+
+            <div class="setting-section" style="align-items: flex-start;">
+                <div class="setting-info">
+                    <h4>Fetch Full History</h4>
+                    <p>Download the last 20 releases for every followed artist and store them locally so you don't have to re-fetch them.</p>
+                    <div id="fullHistoryStatusText"
+                        style="font-size: 13px; font-weight: 600; margin-top: 8px; color: var(--text-secondary);">
+                        Status: Ready
+                    </div>
+                </div>
+                <div class="setting-control">
+                    <button id="fetchFullHistoryBtn" class="btn btn-primary btn-sm">
+                        Fetch Full History
+                    </button>
+                </div>
+            </div>
+
             <div class="setting-section" style="align-items: flex-start; flex-direction: column; gap: 14px;">
                 <div class="setting-info" style="width: 100%;">
                     <h4>Data Backup & Transfer</h4>
@@ -288,10 +320,10 @@
 
     <div id="toastContainer"></div>
 
-    <script src="../js/storage.js?v=1.2.3"></script>
-    <script src="../js/spotify-api.js?v=1.2.3"></script>
-    <script src="../js/ui.js?v=1.2.3"></script>
-    <script src="../js/settings.js?v=1.2.3"></script>
+    <script src="../js/storage.js?v=1.2.5"></script>
+    <script src="../js/spotify-api.js?v=1.2.5"></script>
+    <script src="../js/ui.js?v=1.2.5"></script>
+    <script src="../js/settings.js?v=1.2.5"></script>
 
 </body>
 

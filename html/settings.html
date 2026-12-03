@@ -233,19 +233,86 @@
                 </div>
             </div>
 
-            <div class="setting-section" style="align-items: flex-start;">
-                <div class="setting-info">
-                    <h4>Fetch Full History</h4>
-                    <p>Download the last 20 releases for every followed artist and store them locally so you don't have to re-fetch them.</p>
-                    <div id="fullHistoryStatusText"
-                        style="font-size: 13px; font-weight: 600; margin-top: 8px; color: var(--text-secondary);">
-                        Status: Ready
+            <div class="setting-section" style="align-items: flex-start; flex-direction: column; gap: 14px;">
+                <div style="display: flex; justify-content: space-between; align-items: flex-start; width: 100%; gap: 12px; flex-wrap: wrap;">
+                    <div class="setting-info">
+                        <h4>Fetch Full History</h4>
+                        <p>Download the last 20 releases for every followed artist or a single artist and store them locally.</p>
+                        <div id="fullHistoryStatusText"
+                            style="font-size: 13px; font-weight: 600; margin-top: 8px; color: var(--text-secondary);">
+                            Status: Ready
+                        </div>
+                    </div>
+                    <div class="setting-control" style="display: flex; align-items: center; gap: 6px;">
+                        <button id="fetchFullHistoryBtn" class="btn btn-primary btn-sm">
+                            Fetch Full History
+                        </button>
+                        <button type="button" id="fullHistoryDropdownBtn" class="btn btn-secondary btn-sm"
+                            style="padding: 6px 10px;" title="Choose Full History or Single Artist" aria-expanded="false">
+                            ▾
+                        </button>
                     </div>
                 </div>
-                <div class="setting-control">
-                    <button id="fetchFullHistoryBtn" class="btn btn-primary btn-sm">
-                        Fetch Full History
-                    </button>
+
+                <div id="fullHistoryOptionsPanel"
+                    style="display: none; width: 100%; background: var(--bg-surface); padding: 16px 18px; border-radius: var(--radius-md); border: 1px solid var(--border-color); flex-direction: column; gap: 12px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+                        <span style="font-size: 13px; font-weight: 600; color: var(--text-primary);">All Followed Artists</span>
+                        <button type="button" id="fetchAllHistoryOptionBtn" class="btn btn-primary btn-sm">
+                            Fetch Full History (All)
+                        </button>
+                    </div>
+                    <div style="height: 1px; background: var(--border-color); width: 100%;"></div>
+                    <div style="display: flex; flex-direction: column; gap: 8px;">
+                        <span style="font-size: 13px; font-weight: 600; color: var(--text-primary);">Single Artist</span>
+                        <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                            <select id="singleArtistHistorySelect" class="select-field" style="flex: 1; min-width: 180px;">
+                                <option value="">Select an artist...</option>
+                            </select>
+                            <button type="button" id="fetchSingleArtistHistoryBtn" class="btn btn-secondary btn-sm">
+                                Fetch Artist
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="setting-section" style="align-items: flex-start; flex-direction: column; gap: 12px;">
+                <div class="setting-info" style="width: 100%;">
+                    <h4>Install Web App on Phone</h4>
+                    <p>Quick steps to add What New Songs as an app on your phone's home screen.</p>
+                </div>
+
+                <div class="install-guide-list">
+                    <div class="install-guide-tab">
+                        <button type="button" class="install-guide-toggle" aria-expanded="false">
+                            <span>📱 iOS (Safari)</span>
+                            <span class="install-guide-arrow">▾</span>
+                        </button>
+                        <div class="install-guide-body" style="display: none;">
+                            <ol>
+                                <li>Open the website link directly in <strong>Safari</strong> (not inside another app).</li>
+                                <li>Tap the <strong>Share</strong> button (square with an arrow pointing up) at the bottom of the screen.</li>
+                                <li>Scroll down and tap <strong>Add to Home Screen</strong>.</li>
+                                <li>Tap <strong>Add</strong> in the top right to install it as a full-screen app.</li>
+                            </ol>
+                        </div>
+                    </div>
+
+                    <div class="install-guide-tab">
+                        <button type="button" class="install-guide-toggle" aria-expanded="false">
+                            <span>🤖 Android (Chrome)</span>
+                            <span class="install-guide-arrow">▾</span>
+                        </button>
+                        <div class="install-guide-body" style="display: none;">
+                            <ol>
+                                <li>Open the website link in <strong>Google Chrome</strong>.</li>
+                                <li>Tap the <strong>⋮</strong> menu button in the top-right corner.</li>
+                                <li>Tap <strong>Install app</strong> or <strong>Add to Home screen</strong>.</li>
+                                <li>Tap <strong>Install</strong> / <strong>Add</strong> to place the app on your home screen.</li>
+                            </ol>
+                        </div>
+                    </div>
                 </div>
             </div>
 
@@ -320,10 +387,10 @@
 
     <div id="toastContainer"></div>
 
-    <script src="../js/storage.js?v=1.2.5"></script>
-    <script src="../js/spotify-api.js?v=1.2.5"></script>
-    <script src="../js/ui.js?v=1.2.5"></script>
-    <script src="../js/settings.js?v=1.2.5"></script>
+    <script src="../js/storage.js?v=1.2.7"></script>
+    <script src="../js/spotify-api.js?v=1.2.7"></script>
+    <script src="../js/ui.js?v=1.2.7"></script>
+    <script src="../js/settings.js?v=1.2.7"></script>
 
 </body>
 

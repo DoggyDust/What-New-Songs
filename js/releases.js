@@ -7,6 +7,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     await checkAndLoadReleases();
 });
 
+window.addEventListener('pageshow', (event) => {
+    if (event.persisted && Array.isArray(allLoadedReleases) && allLoadedReleases.length > 0) {
+        filterAndRenderCurrentTab();
+    }
+});
+
 function bindReleasesEvents() {
     document.querySelectorAll('.filter-tab').forEach(tabBtn => {
         tabBtn.addEventListener('click', (e) => {
@@ -87,7 +93,7 @@ async function checkAndLoadReleases(forceRefresh = false) {
         try {
             const cached = JSON.parse(cachedStr);
             if (Array.isArray(cached) && cached.length > 0) {
-                allLoadedReleases = cached;
+                allLoadedReleases = (typeof mergeReleases === 'function') ? mergeReleases(cached, []) : cached;
                 detectBrandNewReleases(allLoadedReleases);
                 filterAndRenderCurrentTab();
                 hasRenderedFromCache = true;
@@ -166,7 +172,8 @@ function detectBrandNewReleases(releases) {
 
         const dismissAlert = (e) => {
             if (e) e.stopPropagation();
-            markReleasesAsSeen(freshReleases.map(r => r.id));
+            const allIds = allLoadedReleases.map(r => r.id).filter(Boolean);
+            markReleasesAsSeen(allIds);
             alertBanner.style.display = 'none';
             filterAndRenderCurrentTab();
         };
@@ -345,6 +352,8 @@ function buildReleaseCard(rel, db, seenIds, preferredPlatform) {
                 <div class="release-title-row">
                     <span class="release-title">${escapeHtml(rel.name)}</span>
                     ${redNewBubble}
+                </div>
+                <div class="release-type-row">
                     <span class="release-type-badge">${rel.album_type || 'single'}</span>
                 </div>
                 <div class="release-artists">${escapeHtml(artistNames)}</div>

@@ -480,8 +480,11 @@ async function fetchAllFollowedReleases(followedArtists, options = {}) {
 
     const uniqueMap = new Map();
     combinedReleases.forEach(item => {
-        if (!uniqueMap.has(item.id)) {
-            uniqueMap.set(item.id, item);
+        if (!item || !item.id) return;
+        const key = (typeof getReleaseDedupeKey === 'function') ? (getReleaseDedupeKey(item) || item.id) : item.id;
+        const existing = uniqueMap.get(key);
+        if (!existing || (!String(item.id).startsWith('itunes_') && String(existing.id).startsWith('itunes_'))) {
+            uniqueMap.set(key, item);
         }
     });
 
@@ -535,5 +538,11 @@ function openExternalUrl(url) {
         }
     } catch (e) {
     }
-    window.open(url, '_blank');
+    const isStandalone = (typeof window !== 'undefined' && window.navigator && window.navigator.standalone) ||
+                         (typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches);
+    if (isStandalone) {
+        window.location.href = url;
+        return;
+    }
+    window.open(url, '_blank', 'noopener,noreferrer');
 }

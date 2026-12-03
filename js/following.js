@@ -75,7 +75,6 @@ function renderArtistGrid(artists, container) {
         card.className = 'artist-card';
 
         card.innerHTML = `
-            ${favorited ? '<div class="fav-artist-badge">★</div>' : ''}
             <img src="${avatarUrl}" alt="${artist.name}" class="artist-avatar" loading="lazy">
             <div class="artist-name" title="${artist.name}">${escapeHtml(artist.name)}</div>
             <div class="artist-genre">Click to view releases</div>

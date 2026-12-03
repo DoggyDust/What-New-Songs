@@ -35,7 +35,24 @@ function loadCurrentSettingsIntoForm() {
     }
 
     loadSpotifyCredentialsIntoSettings();
+    populateSingleArtistHistorySelect();
     renderNotificationHistory();
+}
+
+function populateSingleArtistHistorySelect() {
+    const select = document.getElementById('singleArtistHistorySelect');
+    if (!select) return;
+    const db = getDatabase();
+    const artists = Array.isArray(db.artists) ? [...db.artists] : [];
+    artists.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+
+    select.innerHTML = '<option value="">Select an artist...</option>';
+    artists.forEach(artist => {
+        const opt = document.createElement('option');
+        opt.value = artist.id;
+        opt.textContent = artist.name;
+        select.appendChild(opt);
+    });
 }
 
 function loadSpotifyCredentialsIntoSettings() {
@@ -296,6 +313,41 @@ function bindSettingsEvents() {
         fetchFullHistoryBtn.addEventListener('click', runFetchFullHistory);
     }
 
+    const fullHistoryDropdownBtn = document.getElementById('fullHistoryDropdownBtn');
+    const fullHistoryOptionsPanel = document.getElementById('fullHistoryOptionsPanel');
+    if (fullHistoryDropdownBtn && fullHistoryOptionsPanel) {
+        fullHistoryDropdownBtn.addEventListener('click', () => {
+            const isOpen = fullHistoryOptionsPanel.style.display === 'flex';
+            fullHistoryOptionsPanel.style.display = isOpen ? 'none' : 'flex';
+            fullHistoryDropdownBtn.textContent = isOpen ? '▾' : '▴';
+            fullHistoryDropdownBtn.setAttribute('aria-expanded', String(!isOpen));
+            if (!isOpen) populateSingleArtistHistorySelect();
+        });
+    }
+
+    const fetchAllHistoryOptionBtn = document.getElementById('fetchAllHistoryOptionBtn');
+    if (fetchAllHistoryOptionBtn) {
+        fetchAllHistoryOptionBtn.addEventListener('click', runFetchFullHistory);
+    }
+
+    const fetchSingleArtistHistoryBtn = document.getElementById('fetchSingleArtistHistoryBtn');
+    if (fetchSingleArtistHistoryBtn) {
+        fetchSingleArtistHistoryBtn.addEventListener('click', runFetchSingleArtistHistory);
+    }
+
+    document.querySelectorAll('.install-guide-toggle').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const tab = btn.closest('.install-guide-tab');
+            const body = tab ? tab.querySelector('.install-guide-body') : null;
+            const arrow = btn.querySelector('.install-guide-arrow');
+            if (!body) return;
+            const isOpen = body.style.display === 'block';
+            body.style.display = isOpen ? 'none' : 'block';
+            btn.setAttribute('aria-expanded', String(!isOpen));
+            if (arrow) arrow.textContent = isOpen ? '▾' : '▴';
+        });
+    });
+
     const exportBtn = document.getElementById('exportDataBtn');
     const importBtn = document.getElementById('importDataBtn');
     const importFileInput = document.getElementById('importFileInput');
@@ -553,6 +605,70 @@ async function runFetchFullHistory() {
         if (btn) {
             btn.disabled = false;
             btn.textContent = 'Fetch Full History';
+        }
+    }
+}
+
+async function runFetchSingleArtistHistory() {
+    const select = document.getElementById('singleArtistHistorySelect');
+    const statusEl = document.getElementById('fullHistoryStatusText');
+    const btn = document.getElementById('fetchSingleArtistHistoryBtn');
+    const artistId = select ? select.value : '';
+
+    if (!artistId) {
+        showToast('Please select an artist first.', 'error');
+        return;
+    }
+
+    const db = getDatabase();
+    const artist = (db.artists || []).find(a => a.id === artistId);
+    if (!artist) {
+        showToast('Selected artist not found.', 'error');
+        return;
+    }
+
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Fetching...';
+    }
+    if (statusEl) {
+        statusEl.textContent = `Fetching full history for ${artist.name}...`;
+        statusEl.style.color = 'var(--text-secondary)';
+    }
+
+    try {
+        const fetched = await fetchArtistReleases(artist.id, 20, artist.name);
+        if (!fetched || fetched.length === 0) {
+            if (statusEl) {
+                statusEl.textContent = `🔴 No releases found for ${artist.name}.`;
+                statusEl.style.color = '#E22134';
+            }
+            showToast('New releases search failed', 'error');
+            return;
+        }
+
+        if (typeof saveReleasesToCache === 'function') {
+            saveReleasesToCache(fetched);
+        }
+        if (typeof markArtistsChecked === 'function') {
+            markArtistsChecked([artist.id], Date.now());
+        }
+
+        if (statusEl) {
+            statusEl.textContent = `🟢 Stored ${fetched.length} releases for ${artist.name}.`;
+            statusEl.style.color = 'var(--primary-color)';
+        }
+        showToast(`Stored ${fetched.length} releases for ${artist.name}!`, 'success');
+    } catch (error) {
+        if (statusEl) {
+            statusEl.textContent = `🔴 Error fetching history for ${artist.name}.`;
+            statusEl.style.color = '#E22134';
+        }
+        showToast('New releases search failed', 'error');
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = 'Fetch Artist';
         }
     }
 }

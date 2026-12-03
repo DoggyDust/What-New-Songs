@@ -684,29 +684,45 @@ function validateAndImportDatabase(rawContent) {
     return { success: true, message: 'Success importing data' };
 }
 
+function normalizeReleaseTitle(title) {
+    if (!title || typeof title !== 'string') return '';
+    return title
+        .toLowerCase()
+        .replace(/\s*[-–—]\s*(single|ep|album|deluxe(\s+edition)?|remastered|live|acoustic|radio\s+edit|remix(es)?|instrumental|explicit|clean).*$/i, '')
+        .replace(/\s*[\(\[]\s*(single|ep|deluxe(\s+edition)?|remastered|live|acoustic|radio\s+edit|remix(es)?|instrumental|explicit|clean|feat\.?.*?|ft\.?.*?|with.*?)\s*[\)\]]/gi, '')
+        .replace(/[^\w\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function getReleaseDedupeKey(r) {
+    if (!r) return '';
+    const artist = (r.artists && r.artists[0] && r.artists[0].name) ? r.artists[0].name.toLowerCase().trim() : '';
+    const name = normalizeReleaseTitle(r.name || '');
+    if (artist && name) return `${artist}:::${name}`;
+    return r.id || '';
+}
+
 function mergeReleases(existingReleases, newReleases) {
     const map = new Map();
-    const getKey = (r) => {
-        if (!r) return '';
-        const artist = (r.artists && r.artists[0] && r.artists[0].name) ? r.artists[0].name.toLowerCase().trim() : '';
-        const name = (r.name || '').toLowerCase().replace(/\s*[\(\[\-].*?[\)\]]/g, '').trim();
-        if (artist && name) return `${artist}:::${name}`;
-        return r.id || '';
-    };
 
     if (Array.isArray(existingReleases)) {
         existingReleases.forEach(r => {
-            if (r && r.id) map.set(getKey(r) || r.id, r);
+            if (r && r.id) {
+                const k = getReleaseDedupeKey(r) || r.id;
+                const existing = map.get(k);
+                if (!existing || (!String(r.id).startsWith('itunes_') && String(existing.id).startsWith('itunes_'))) {
+                    map.set(k, r);
+                }
+            }
         });
     }
     if (Array.isArray(newReleases)) {
         newReleases.forEach(r => {
             if (r && r.id) {
-                const k = getKey(r) || r.id;
+                const k = getReleaseDedupeKey(r) || r.id;
                 const existing = map.get(k);
-                if (existing && !r.id.startsWith('itunes_') && existing.id.startsWith('itunes_')) {
-                    map.set(k, r);
-                } else if (!existing) {
+                if (!existing || (!String(r.id).startsWith('itunes_') && String(existing.id).startsWith('itunes_'))) {
                     map.set(k, r);
                 }
             }

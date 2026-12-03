@@ -302,7 +302,7 @@ async function openArtistDiscographyModal(artistId, artistName) {
     const modalTitle = document.getElementById('modalArtistName');
     const modalList = document.getElementById('modalReleasesList');
 
-    if (modalTitle) modalTitle.textContent = `${artistName} — Last 20 Releases`;
+    if (modalTitle) modalTitle.textContent = `${artistName} — Releases`;
     if (modalList) modalList.innerHTML = '<div class="spinner"></div>';
 
     modal.classList.add('active');
@@ -312,9 +312,10 @@ async function openArtistDiscographyModal(artistId, artistName) {
     const fallbackImg = window.location.pathname.includes('/html/') ? '../icon.png' : 'icon.png';
 
     function renderModalItems(releasesList) {
-        const sorted = [...releasesList]
+        const deduped = (typeof mergeReleases === 'function') ? mergeReleases(releasesList, []) : releasesList;
+        const sorted = [...deduped]
             .sort((a, b) => new Date(b.release_date || 0) - new Date(a.release_date || 0))
-            .slice(0, 20);
+            .slice(0, 29);
 
         modalList.innerHTML = '';
         sorted.forEach(rel => {
@@ -330,6 +331,9 @@ async function openArtistDiscographyModal(artistId, artistName) {
                     <img src="${cover}" class="album-cover" style="width: 52px; height: 52px;" loading="lazy">
                     <div class="release-details">
                         <div class="release-title">${escapeHtml(rel.name)}</div>
+                        <div class="release-type-row">
+                            <span class="release-type-badge">${rel.album_type || 'single'}</span>
+                        </div>
                         <div class="release-date">Released: ${displayDate}</div>
                     </div>
                 </div>
@@ -353,7 +357,7 @@ async function openArtistDiscographyModal(artistId, artistName) {
     }
 
     try {
-        const items = await fetchArtistReleases(artistId, 20, artistName);
+        const items = await fetchArtistReleases(artistId, 2, artistName);
 
         if (items && items.length > 0) {
             if (typeof saveReleasesToCache === 'function') {

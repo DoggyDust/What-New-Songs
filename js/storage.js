@@ -688,49 +688,101 @@ function normalizeReleaseTitle(title) {
     if (!title || typeof title !== 'string') return '';
     return title
         .toLowerCase()
+        .replace(/\s*[\(\[]\s*(single|ep|album|deluxe(\s+edition)?|remastered|live|acoustic|radio\s+edit|remix(es)?|instrumental|explicit|clean|feat\.?.*?|ft\.?.*?|with.*?)\s*[\)\]]/gi, '')
         .replace(/\s*[-–—]\s*(single|ep|album|deluxe(\s+edition)?|remastered|live|acoustic|radio\s+edit|remix(es)?|instrumental|explicit|clean).*$/i, '')
-        .replace(/\s*[\(\[]\s*(single|ep|deluxe(\s+edition)?|remastered|live|acoustic|radio\s+edit|remix(es)?|instrumental|explicit|clean|feat\.?.*?|ft\.?.*?|with.*?)\s*[\)\]]/gi, '')
         .replace(/[^\w\s]/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();
 }
 
+function getNormalizedArtistTokens(r) {
+    if (!r || !Array.isArray(r.artists)) return [];
+    const tokens = [];
+    r.artists.forEach(a => {
+        if (!a || !a.name) return;
+        const parts = a.name.toLowerCase().split(/\s*(?:,|&|\bfeat\.?\b|\bft\.?\b|\band\b|\bx\b)\s*/i);
+        parts.forEach(p => {
+            const clean = p.replace(/[^\w\s]/g, ' ').replace(/\s+/g, ' ').trim();
+            if (clean && !tokens.includes(clean)) tokens.push(clean);
+        });
+    });
+    return tokens;
+}
+
 function getReleaseDedupeKey(r) {
     if (!r) return '';
-    const artist = (r.artists && r.artists[0] && r.artists[0].name) ? r.artists[0].name.toLowerCase().trim() : '';
+    const tokens = getNormalizedArtistTokens(r);
+    const artist = tokens.length > 0 ? tokens[0] : '';
     const name = normalizeReleaseTitle(r.name || '');
     if (artist && name) return `${artist}:::${name}`;
     return r.id || '';
 }
 
-function mergeReleases(existingReleases, newReleases) {
-    const map = new Map();
+function hasSingleSuffix(name) {
+    if (!name || typeof name !== 'string') return false;
+    return /(\s*[-–—]\s*single\b|\s*[\(\[]\s*single\s*[\)\]])/i.test(name);
+}
 
+function shouldPreferRelease(candidate, existing) {
+    if (!existing) return true;
+    const candHasSingle = hasSingleSuffix(candidate.name);
+    const existHasSingle = hasSingleSuffix(existing.name);
+    if (existHasSingle && !candHasSingle) return true;
+    if (!existHasSingle && candHasSingle) return false;
+    const candIsItunes = String(candidate.id).startsWith('itunes_');
+    const existIsItunes = String(existing.id).startsWith('itunes_');
+    if (existIsItunes && !candIsItunes) return true;
+    return false;
+}
+
+function mergeReleases(existingReleases, newReleases) {
+    const items = [];
     if (Array.isArray(existingReleases)) {
-        existingReleases.forEach(r => {
-            if (r && r.id) {
-                const k = getReleaseDedupeKey(r) || r.id;
-                const existing = map.get(k);
-                if (!existing || (!String(r.id).startsWith('itunes_') && String(existing.id).startsWith('itunes_'))) {
-                    map.set(k, r);
-                }
-            }
-        });
+        existingReleases.forEach(r => { if (r && r.id) items.push(r); });
     }
     if (Array.isArray(newReleases)) {
-        newReleases.forEach(r => {
-            if (r && r.id) {
-                const k = getReleaseDedupeKey(r) || r.id;
-                const existing = map.get(k);
-                if (!existing || (!String(r.id).startsWith('itunes_') && String(existing.id).startsWith('itunes_'))) {
-                    map.set(k, r);
+        newReleases.forEach(r => { if (r && r.id) items.push(r); });
+    }
+
+    const result = [];
+    const keyIndexMap = new Map();
+
+    items.forEach(r => {
+        const titleNorm = normalizeReleaseTitle(r.name || '');
+        const tokens = getNormalizedArtistTokens(r);
+        const primaryKey = getReleaseDedupeKey(r) || r.id;
+
+        let matchIdx = keyIndexMap.has(primaryKey) ? keyIndexMap.get(primaryKey) : -1;
+
+        if (matchIdx === -1 && titleNorm) {
+            for (let i = 0; i < result.length; i++) {
+                const ex = result[i];
+                if (ex.id === r.id) {
+                    matchIdx = i;
+                    break;
+                }
+                const exTitle = normalizeReleaseTitle(ex.name || '');
+                if (exTitle !== titleNorm) continue;
+                const exTokens = getNormalizedArtistTokens(ex);
+                const artistOverlap = tokens.some(t => exTokens.includes(t));
+                const sameDate = Boolean(r.release_date && ex.release_date && r.release_date === ex.release_date);
+                if (artistOverlap || (sameDate && titleNorm.length >= 4)) {
+                    matchIdx = i;
+                    break;
                 }
             }
-        });
-    }
-    const combined = Array.from(map.values());
-    combined.sort((a, b) => new Date(b.release_date || 0) - new Date(a.release_date || 0));
-    return combined;
+        }
+
+        if (matchIdx === -1) {
+            keyIndexMap.set(primaryKey, result.length);
+            result.push(r);
+        } else if (shouldPreferRelease(r, result[matchIdx])) {
+            result[matchIdx] = r;
+        }
+    });
+
+    result.sort((a, b) => new Date(b.release_date || 0) - new Date(a.release_date || 0));
+    return result;
 }
 
 function getArtistLastChecked(artistId) {

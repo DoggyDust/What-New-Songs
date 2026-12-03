@@ -391,19 +391,24 @@ async function fetchArtistReleases(artistId, limit = 50, artistName = '') {
                         cleanLower.includes(it.artistName.toLowerCase())
                     ));
                     if (matching.length > 0) {
-                        return matching.map(it => ({
-                            id: 'itunes_' + it.collectionId,
-                            name: it.collectionName,
-                            release_date: it.releaseDate ? it.releaseDate.split('T')[0] : '',
-                            release_date_precision: 'day',
-                            images: it.artworkUrl100 ? [{ url: it.artworkUrl100.replace('100x100bb', '600x600bb') }] : [],
-                            artists: [{ id: artistId || '', name: it.artistName }],
-                            external_urls: {
-                                spotify: `https://open.spotify.com/search/${encodeURIComponent(it.artistName + ' ' + it.collectionName)}`,
-                                apple: it.collectionViewUrl
-                            },
-                            album_type: (it.collectionName && it.collectionName.toLowerCase().includes('single')) ? 'single' : 'album'
-                        }));
+                        return matching.map(it => {
+                            const rawName = it.collectionName || '';
+                            const isSingle = /\s*[-–—]\s*single\b|\s*[\(\[]\s*single\s*[\)\]]/i.test(rawName);
+                            const cleanTitle = rawName.replace(/\s*[-–—]\s*single\s*$/i, '').replace(/\s*[\(\[]\s*single\s*[\)\]]\s*$/i, '').trim() || rawName;
+                            return {
+                                id: 'itunes_' + it.collectionId,
+                                name: cleanTitle,
+                                release_date: it.releaseDate ? it.releaseDate.split('T')[0] : '',
+                                release_date_precision: 'day',
+                                images: it.artworkUrl100 ? [{ url: it.artworkUrl100.replace('100x100bb', '600x600bb') }] : [],
+                                artists: [{ id: artistId || '', name: it.artistName }],
+                                external_urls: {
+                                    spotify: `https://open.spotify.com/search/${encodeURIComponent(it.artistName + ' ' + cleanTitle)}`,
+                                    apple: it.collectionViewUrl
+                                },
+                                album_type: isSingle ? 'single' : 'album'
+                            };
+                        });
                     }
                 }
             }

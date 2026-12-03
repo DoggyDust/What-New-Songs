@@ -94,6 +94,9 @@ async function checkAndLoadReleases(forceRefresh = false) {
             const cached = JSON.parse(cachedStr);
             if (Array.isArray(cached) && cached.length > 0) {
                 allLoadedReleases = (typeof mergeReleases === 'function') ? mergeReleases(cached, []) : cached;
+                if (allLoadedReleases.length < cached.length) {
+                    localStorage.setItem('cachedReleases', JSON.stringify(allLoadedReleases));
+                }
                 detectBrandNewReleases(allLoadedReleases);
                 filterAndRenderCurrentTab();
                 hasRenderedFromCache = true;
@@ -234,7 +237,9 @@ function filterAndRenderCurrentTab() {
 function renderReleaseCards(releases, container) {
     container.innerHTML = '';
 
-    if (releases.length === 0) {
+    const dedupedReleases = (typeof mergeReleases === 'function') ? mergeReleases(releases, []) : releases;
+
+    if (dedupedReleases.length === 0) {
         let msg = 'No releases found for this category.';
         if (activeTab === 'favorites') msg = 'You haven\'t favorited any releases yet. Star any release to save it here!';
         if (activeTab === 'new') msg = 'No new releases from your followed artists in the last 7 days.';
@@ -248,6 +253,8 @@ function renderReleaseCards(releases, container) {
         `;
         return;
     }
+
+    releases = dedupedReleases;
 
     const db = getDatabase();
     const seenIds = new Set(db.seenReleaseIds || []);

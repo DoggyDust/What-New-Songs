@@ -355,6 +355,11 @@ body {
     flex-wrap: wrap;
 }
 
+.release-type-row {
+    display: flex;
+    align-items: center;
+}
+
 .release-title {
     font-size: 15px;
     font-weight: 700;
@@ -1344,4 +1349,56 @@ body.light-mode .releases-divider::after {
     font-size: 13px;
     color: var(--star-active);
     filter: drop-shadow(0 0 4px rgba(241, 196, 15, 0.6));
+}
+
+
+.install-guide-list {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.install-guide-tab {
+    width: 100%;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+}
+
+.install-guide-toggle {
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px 16px;
+    background: transparent;
+    border: none;
+    color: var(--text-primary);
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: left;
+}
+
+.install-guide-toggle:hover {
+    background: rgba(255, 255, 255, 0.04);
+}
+
+.install-guide-body {
+    padding: 0 16px 14px 16px;
+    font-size: 13px;
+    color: var(--text-secondary);
+    line-height: 1.6;
+    border-top: 1px solid var(--border-color);
+}
+
+.install-guide-body ol {
+    margin: 10px 0 0 0;
+    padding-left: 20px;
+}
+
+.install-guide-body li + li {
+    margin-top: 6px;
 }
